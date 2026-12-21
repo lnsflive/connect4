@@ -32,7 +32,7 @@ Click a screenshot to see it full size. The captures show CPU setup, a diagonal 
 
 ## Overview
 
-Play against the CPU or share a device with another player. Yellow always opens. In solo mode you open by default, and choosing CPU first gives you the red chips. Connect at least four chips in a row to win.
+Play against the CPU, share a device, or invite a friend online. Yellow always opens. In solo mode you open by default, and choosing CPU first gives you the red chips. Connect at least four chips in a row to win.
 
 ## Features
 
@@ -57,7 +57,7 @@ The remake replaces the original browser prototype with a responsive 2D board. T
 
 The save stores the settings and move history in browser storage. On resume, the game replays those moves through the same rules. Easy makes random legal moves, Normal looks for immediate wins and blocks, and Hard searches ahead in a web worker.
 
-Future online play would reuse the match rules on a WebSocket server. The server would reserve seats, issue invite links, validate moves against the current turn and revision, and return the latest match when a player reconnects.
+Choose Online to create a room or join with a six-character code or link. Yellow goes first. Refresh the same tab to reclaim your seat within 60 seconds. Leaving ends the match for both players. Online games leave your saved local game intact. The static client expects a same-origin WebSocket at table under the application base path. The shared server uses src/game.js to validate moves.
 
 ## Run locally
 

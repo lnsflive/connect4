@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import RoomInvite from './multiplayer/RoomInvite.vue'
+import { useRoom } from './multiplayer/useRoom'
 import { chooseCpuMove } from './cpu.js'
 import { canDrop, COLUMNS, newMatch, ROWS } from './game.js'
 import { cpuPlayer, difficultyLevels, difficultyNames, playMove, readSave, startSession, writeSave } from './session.js'
@@ -10,7 +12,12 @@ const storage = (() => {
   try { return window.localStorage } catch { return null }
 })()
 const saved = shallowRef(readSave(storage))
-const session = shallowRef(null)
+const localSession = shallowRef(null)
+const invite = ref('')
+const { start: connect, act, leave, snapshot, busy, connected, code, link, error } = useRoom(import.meta.env.BASE_URL)
+const session = computed(() => snapshot.value
+  ? { match: snapshot.value.state, settings: { mode: 'online' } }
+  : localSession.value)
 const savedLocally = ref(true)
 const showOptions = ref(!saved.value)
 const mode = ref(saved.value?.settings.mode ?? 'local')
@@ -31,6 +38,11 @@ const cpuTurn = computed(() => cpu.value !== null && match.value.outcome.kind ==
 const status = computed(() => {
   if (!session.value) return saved.value ? 'Saved board' : 'Ready to play'
   const outcome = match.value.outcome
+  if (snapshot.value && outcome.kind === 'playing') {
+    if (!connected.value) return 'Reconnecting…'
+    if (!snapshot.value.ready) return snapshot.value.online.length < 2 ? 'Waiting for a friend' : 'Opponent disconnected'
+    return player.value === snapshot.value.seat + 1 ? 'Your turn' : 'Opponent’s turn'
+  }
   if (outcome.kind === 'draw') return 'Draw game'
   if (cpu.value !== null) {
     if (outcome.kind === 'win') return player.value === cpu.value ? 'CPU wins!' : 'You win!'
@@ -38,22 +50,24 @@ const status = computed(() => {
   }
   return names[player.value] + (outcome.kind === 'win' ? ' wins!' : '’s turn')
 })
-const moveCount = computed(() => session.value?.moves.length ?? saved.value?.moves.length ?? 0)
+const moveCount = computed(() => snapshot.value?.revision ?? session.value?.moves.length ?? saved.value?.moves.length ?? 0)
 const moveLabel = computed(() => moveCount.value + (moveCount.value === 1 ? ' move' : ' moves'))
 const activeSettings = computed(() => session.value?.settings ?? saved.value?.settings)
 
 function modeLabel(settings) {
+  if (settings.mode === 'online') return 'Online'
   return settings.mode === 'local' ? 'Two players' : 'Solo · ' + difficultyNames[settings.difficulty]
 }
 
 function canPlay(column) {
+  if (snapshot.value && (busy.value || !connected.value || !snapshot.value.ready || player.value !== snapshot.value.seat + 1)) return false
   return session.value !== null && !cpuTurn.value && canDrop(match.value, column)
 }
 
 const activeColumn = computed(() => canPlay(previewed.value) ? previewed.value : null)
 
 function persist(next) {
-  session.value = next
+  localSession.value = next
   saved.value = next.match.outcome.kind === 'playing' ? next : null
   savedLocally.value = writeSave(storage, next)
 }
@@ -62,11 +76,13 @@ function openSession(next, isNew) {
   selected.value = 3
   previewed.value = null
   if (isNew) persist(next)
-  else session.value = next
+  else localSession.value = next
   nextTick(() => focusColumn(selected.value))
 }
 
 function start() {
+  if (busy.value) return
+  if (mode.value === 'online') return connect(invite.value.trim() || undefined)
   const settings = mode.value === 'solo'
     ? { mode: 'solo', difficulty: difficulty.value, first: first.value }
     : { mode: 'local' }
@@ -74,7 +90,8 @@ function start() {
 }
 
 function showSetup() {
-  session.value = null
+  if (snapshot.value) leave()
+  localSession.value = null
   previewed.value = null
   showOptions.value = true
   nextTick(() => setupForm.value?.querySelector('input:checked')?.focus())
@@ -138,6 +155,7 @@ function focusColumn(column) {
 function placeChip(column) {
   if (!canPlay(column)) return
   choose(column)
+  if (snapshot.value) return act({ column })
   persist(playMove(session.value, column))
 }
 
@@ -182,7 +200,7 @@ function leaveBoard(event) {
   <main class="shell">
     <header class="masthead">
       <div class="brand"><span class="brand-icon" aria-hidden="true"><i /><i /><i /><i /></span> Connect Four</div>
-      <span class="masthead-note">Solo or two players</span>
+      <span class="masthead-note">Solo · Local · Online</span>
     </header>
 
     <div class="layout" :class="{ configuring: !session }">
@@ -190,7 +208,9 @@ function leaveBoard(event) {
         <h1 id="heading">Connect <br>Four<span>.</span></h1>
         <p class="objective">Take turns dropping chips. Line up four to win.</p>
 
-        <template v-if="!session">
+        <p v-if="error" role="alert">{{ error }}</p>
+        <p v-if="busy && !session" role="status">Connecting…</p>
+        <template v-else-if="!session">
           <section v-if="saved" class="resume-card" aria-labelledby="resume-heading">
             <div>
               <h2 id="resume-heading">Saved match</h2>
@@ -205,6 +225,7 @@ function leaveBoard(event) {
               <div class="choices">
                 <label><input v-model="mode" type="radio" name="mode" value="local"><span>Two players</span></label>
                 <label><input v-model="mode" type="radio" name="mode" value="solo"><span>Solo vs CPU</span></label>
+                <label><input v-model="mode" type="radio" name="mode" value="online"><span>Online</span></label>
               </div>
             </fieldset>
 
@@ -228,24 +249,32 @@ function leaveBoard(event) {
               </fieldset>
             </template>
             <p v-if="saved" class="setup-note">Starting a new match replaces your saved match.</p>
-            <button class="action" :class="{ primary: !saved }" type="submit">Start game</button>
+            <template v-if="mode === 'online'">
+              <button class="action primary" type="button" @click="connect()">Create room</button>
+              <label class="join">Join a friend
+                <input v-model="invite" placeholder="Room code or invite link" maxlength="2048" autocomplete="off">
+              </label>
+              <button class="action" type="submit" :disabled="!invite.trim()">Join room</button>
+            </template>
+            <button v-else class="action" :class="{ primary: !saved }" type="submit">Start game</button>
           </form>
           <button v-else class="action setup-new" type="button" @click="showSetup">New game</button>
         </template>
 
         <template v-else>
+          <RoomInvite v-if="snapshot && snapshot.online.length < 2" :code="code" :link="link" />
           <div class="players">
             <div v-for="chip in [1, 2]" :key="chip" class="player" :class="{ current: player === chip }">
               <span class="swatch" :class="chipClasses[chip]" aria-hidden="true" />
               <div>
-                <small>{{ cpu === null ? 'Player ' + chip : cpu === chip ? 'CPU' : 'You' }}</small>
+                <small>{{ snapshot ? (snapshot.seat === chip - 1 ? 'You' : 'Friend') : cpu === null ? 'Player ' + chip : cpu === chip ? 'CPU' : 'You' }}</small>
                 <strong>{{ names[chip] }}</strong>
               </div>
               <span v-if="match.outcome.kind === 'playing' && player === chip" class="turn">Turn</span>
             </div>
           </div>
 
-          <button class="reset" type="button" @click="showSetup"><span aria-hidden="true">↺</span> New game</button>
+          <button class="reset" type="button" @click="showSetup"><span aria-hidden="true">↺</span> {{ snapshot ? 'Leave room' : 'New game' }}</button>
           <div class="instructions" id="controls">
             <p><kbd>Arrows</kbd> <kbd>WASD</kbd> Select column</p>
             <p><kbd>Space</kbd> <kbd>Enter</kbd> Drop chip</p>
@@ -291,7 +320,7 @@ function leaveBoard(event) {
         </div>
 
         <footer class="game-footer">
-          <span>{{ session && saved && savedLocally ? 'Saved on this browser' : '' }}</span>
+          <span>{{ localSession && saved && savedLocally ? 'Saved on this browser' : '' }}</span>
           <span>{{ moveLabel }}</span>
         </footer>
       </section>

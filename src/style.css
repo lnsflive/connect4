@@ -274,3 +274,9 @@ kbd {
   .configuring .setup { gap: 9px; }
   .configuring .resume-card { margin-bottom: 11px; }
 }
+
+.join { display: grid; gap: 6px; font-size: .88rem; }
+.join input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 8px; font: inherit; }
+.room-invite { width: 100%; margin-bottom: 12px; }
+.action:disabled { opacity: .55; cursor: default; }
+[role="alert"] { color: #942641; }
