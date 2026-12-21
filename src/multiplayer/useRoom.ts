@@ -37,6 +37,7 @@ export function useRoom<T>(base: string, endpoint = 'table') {
   let retry: ReturnType<typeof setTimeout> | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   let failures = 0
+  let interruptedMove = false
   const key = () => 'game-seat:' + base + ':' + code.value
 
   function close() {
@@ -53,6 +54,7 @@ export function useRoom<T>(base: string, endpoint = 'table') {
     if (token && reason !== 'seat-in-use') {
       try { sessionStorage.removeItem(key()) } catch { /* memory only */ }
     }
+    interruptedMove = false
     token = undefined
     snapshot.value = undefined
     code.value = ''
@@ -87,11 +89,16 @@ export function useRoom<T>(base: string, endpoint = 'table') {
         snapshot.value = msg
         connected.value = true
         busy.value = false
-        error.value = ''
+        error.value = interruptedMove && msg.ready ? 'Your move didn’t count during reconnection. Try again.' : ''
+        if (msg.ready) interruptedMove = false
+      } else if (msg.type === 'error' && msg.reason === 'seat-in-use' && token && failures < 3) {
+        // A refresh can reach the server before the previous socket closes.
+        ws.close()
       } else if (msg.type === 'ended' || (msg.type === 'error' && !connected.value)) {
         finish(msg.reason)
       } else if (msg.type === 'error') {
         busy.value = false
+        interruptedMove = msg.reason === 'waiting'
         error.value = reasons[msg.reason] || 'Move rejected.'
       }
     }
@@ -121,6 +128,7 @@ export function useRoom<T>(base: string, endpoint = 'table') {
   }
   function act(action: unknown) {
     if (!connected.value || busy.value || !snapshot.value?.ready || socket?.readyState !== WebSocket.OPEN) return
+    error.value = ''
     busy.value = true
     socket.send(JSON.stringify({ type: 'act', revision: snapshot.value.revision, action }))
   }

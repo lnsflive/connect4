@@ -20,7 +20,10 @@ test('two browsers share an invite, resume and complete a match', async ({ brows
     await expect(page.locator('.status')).toContainText('Your turn')
     await page.locator('[data-column="' + i % 2 + '"]').click()
     await expect(page.locator('.game-footer')).toContainText((i + 1) + ' move')
-    if (i === 2) await a.reload()
+    if (i === 2) {
+      await a.reload()
+      await expect(a.locator('.status')).toContainText('Opponent’s turn')
+    }
   }
   for (const page of [a, b]) await expect(page.locator('.status')).toContainText('Yellow wins!')
   await b.getByText('Leave room').click()
