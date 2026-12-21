@@ -39,3 +39,31 @@ test('two browsers share an invite, resume and complete a match', async ({ brows
   await a.close()
   await b.close()
 })
+
+test('instant connection failures preserve a saved seat throughout the grace period', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    sessionStorage.setItem('game-seat:/:ABC234', 'saved-seat')
+    window.attempts = 0
+    window.WebSocket = class {
+      constructor() {
+        window.attempts++
+        setTimeout(() => this.onerror?.(new Event('error')), 1)
+      }
+      close() {}
+      addEventListener() {}
+      removeEventListener() {}
+    }
+  })
+  await page.goto('/?room=ABC234')
+  await expect(page.getByText('Connecting…')).toBeVisible()
+  await page.clock.runFor(35_000)
+  const attempts = await page.evaluate(() => window.attempts)
+  expect(attempts).toBeGreaterThan(10)
+  await page.clock.runFor(24_000)
+  expect(await page.evaluate(() => window.attempts)).toBeGreaterThan(attempts)
+  await page.clock.runFor(2000)
+  await expect(page.getByRole('alert')).toContainText('Refresh')
+  await expect(page).toHaveURL(/\?room=ABC234$/)
+  expect(await page.evaluate(() => sessionStorage.getItem('game-seat:/:ABC234'))).toBe('saved-seat')
+})

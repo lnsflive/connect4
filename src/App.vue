@@ -14,7 +14,7 @@ const storage = (() => {
 const saved = shallowRef(readSave(storage))
 const localSession = shallowRef(null)
 const invite = ref('')
-const { start: connect, act, leave, snapshot, busy, connected, code, link, error } = useRoom(import.meta.env.BASE_URL, '/games/connect4')
+const { start: connect, act, leave, snapshot, busy, connected, code, link, error } = useRoom(import.meta.env.BASE_URL, '/games/connect4', null)
 const session = computed(() => snapshot.value
   ? { match: snapshot.value.state, settings: { mode: 'online' } }
   : localSession.value)

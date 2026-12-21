@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { gameSocket } from './gameSocket'
-import { inviteUrl, readInvite } from './invite'
+import { inviteUrl, readInvite, socketUrl } from './invite'
 
 type Snapshot<T> = {
   type: 'state'
@@ -17,6 +17,7 @@ const reasons: Record<string, string> = {
   'room-full': 'This room is full.',
   'seat-in-use': 'This seat is open in another tab.',
   'seat-expired': 'Your seat has expired.',
+  offline: 'Connection lost. Refresh to try reconnecting.',
   disconnected: 'A player did not reconnect in time.',
   left: 'A player left the match.',
   idle: 'The room expired after inactivity.',
@@ -26,7 +27,7 @@ const reasons: Record<string, string> = {
 }
 
 // Use in a client page. Tokens stay in this tab and never enter a shared URL.
-export function useRoom<T>(base: string, path: string) {
+export function useRoom<T>(base: string, path: string, endpoint: string | null = 'table') {
   const snapshot = shallowRef<Snapshot<T>>()
   const code = ref('')
   const error = ref('')
@@ -38,6 +39,7 @@ export function useRoom<T>(base: string, path: string) {
   let retry: ReturnType<typeof setTimeout> | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   let failures = 0
+  let retryUntil = 0
   let interruptedMove = false
   const key = () => 'game-seat:' + base + ':' + code.value
 
@@ -52,7 +54,7 @@ export function useRoom<T>(base: string, path: string) {
 
   function finish(reason = '') {
     close()
-    if (token && reason !== 'seat-in-use') {
+    if (token && reason !== 'seat-in-use' && reason !== 'offline') {
       try { sessionStorage.removeItem(key()) } catch { /* memory only */ }
     }
     interruptedMove = false
@@ -60,6 +62,7 @@ export function useRoom<T>(base: string, path: string) {
     snapshot.value = undefined
     code.value = ''
     error.value = reason ? reasons[reason] || 'Connection lost. Try again.' : ''
+    if (reason === 'offline') return
     const url = new URL(location.href)
     url.searchParams.delete('room')
     history.replaceState(history.state, '', url)
@@ -69,7 +72,8 @@ export function useRoom<T>(base: string, path: string) {
     close()
     busy.value = true
     error.value = ''
-    const ws = socket = gameSocket(path)
+    const localUrl = endpoint ? socketUrl(location.origin, base, endpoint, path) : undefined
+    const ws = socket = gameSocket(path, localUrl)
     timeout = setTimeout(() => ws.close(), 12000)
     ws.onopen = () => {
       if (socket === ws) ws.send(code.value
@@ -87,6 +91,7 @@ export function useRoom<T>(base: string, path: string) {
       } else if (msg.type === 'state') {
         clearTimeout(timeout)
         failures = 0
+        retryUntil = 0
         snapshot.value = msg
         connected.value = true
         busy.value = false
@@ -106,10 +111,13 @@ export function useRoom<T>(base: string, path: string) {
     ws.onclose = () => {
       if (socket !== ws) return
       close()
-      if (token && ++failures <= 10) {
+      // Match the server's 60-second seat grace even when attempts fail instantly.
+      const now = Date.now()
+      if (!retryUntil) retryUntil = now + 60_000
+      if (token && now < retryUntil) {
         busy.value = true
-        retry = setTimeout(connect, Math.min(5000, 500 * failures))
-      } else finish('offline')
+        retry = setTimeout(connect, Math.min(3000, 500 * ++failures, retryUntil - now))
+      } else finish(token ? 'offline' : 'unavailable')
     }
   }
 
@@ -122,6 +130,7 @@ export function useRoom<T>(base: string, path: string) {
     }
     code.value = room
     failures = 0
+    retryUntil = 0
     if (room) {
       try { token = sessionStorage.getItem(key()) ?? undefined } catch { /* memory only */ }
     }
