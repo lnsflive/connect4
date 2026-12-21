@@ -1,5 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { inviteUrl, readInvite, socketUrl } from './invite'
+import { gameSocket } from './gameSocket'
+import { inviteUrl, readInvite } from './invite'
 
 type Snapshot<T> = {
   type: 'state'
@@ -25,14 +26,14 @@ const reasons: Record<string, string> = {
 }
 
 // Use in a client page. Tokens stay in this tab and never enter a shared URL.
-export function useRoom<T>(base: string, path: string, endpoint = 'table') {
+export function useRoom<T>(base: string, path: string) {
   const snapshot = shallowRef<Snapshot<T>>()
   const code = ref('')
   const error = ref('')
   const busy = ref(false)
   const connected = ref(false)
   const link = computed(() => code.value ? inviteUrl(location.origin, base, code.value) : '')
-  let socket: WebSocket | undefined
+  let socket: ReturnType<typeof gameSocket> | undefined
   let token: string | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
@@ -68,16 +69,16 @@ export function useRoom<T>(base: string, path: string, endpoint = 'table') {
     close()
     busy.value = true
     error.value = ''
-    const ws = socket = new WebSocket(socketUrl(location.origin, base, endpoint, path))
+    const ws = socket = gameSocket(path)
     timeout = setTimeout(() => ws.close(), 12000)
     ws.onopen = () => {
-      if (socket === ws) ws.send(JSON.stringify(code.value
+      if (socket === ws) ws.send(code.value
         ? { type: 'join', code: code.value, token }
-        : { type: 'create' }))
+        : { type: 'create' })
     }
-    ws.onmessage = event => {
+    ws.onmessage = data => {
+      const msg = data as Snapshot<T> | { type: 'joined', code: string, token: string } | { type: 'error' | 'ended', reason: string }
       if (socket !== ws) return
-      const msg = JSON.parse(event.data)
       if (msg.type === 'joined') {
         code.value = msg.code
         token = msg.token
@@ -127,13 +128,13 @@ export function useRoom<T>(base: string, path: string, endpoint = 'table') {
     connect()
   }
   function act(action: unknown) {
-    if (!connected.value || busy.value || !snapshot.value?.ready || socket?.readyState !== WebSocket.OPEN) return
+    if (!connected.value || busy.value || !snapshot.value?.ready || !socket?.connected) return
     error.value = ''
     busy.value = true
-    socket.send(JSON.stringify({ type: 'act', revision: snapshot.value.revision, action }))
+    socket.send({ type: 'act', revision: snapshot.value.revision, action })
   }
   function leave() {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'leave' }))
+    if (socket?.connected) socket.send({ type: 'leave' })
     finish()
   }
   onMounted(() => {
