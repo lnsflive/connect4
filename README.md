@@ -57,7 +57,7 @@ The remake replaces the original browser prototype with a responsive 2D board. T
 
 The save stores the settings and move history in browser storage. On resume, the game replays those moves through the same rules. Easy makes random legal moves, Normal looks for immediate wins and blocks, and Hard searches ahead in a web worker.
 
-Choose Online to create a room or join with a six-character code or link. Yellow goes first. Refresh the same tab to reclaim your seat within 60 seconds. Leaving ends the match for both players. Online games leave your saved local game intact. The static client expects a same-origin WebSocket at table under the application base path. The shared server uses src/game.js to validate moves.
+Choose Online to create a room or join with a six-character code or link. Yellow goes first. Refresh the same tab to reclaim your seat within 60 seconds. Leaving ends the match for both players. Online games leave your saved local game intact. Production connects to wss://ws.jaimegonzalezjr.com/games/connect4. Local development uses table under the application base path. The shared server uses src/game.js to validate moves.
 
 ## Run locally
 

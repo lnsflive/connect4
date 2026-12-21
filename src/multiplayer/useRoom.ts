@@ -25,7 +25,7 @@ const reasons: Record<string, string> = {
 }
 
 // Use in a client page. Tokens stay in this tab and never enter a shared URL.
-export function useRoom<T>(base: string, endpoint = 'table') {
+export function useRoom<T>(base: string, path: string, endpoint = 'table') {
   const snapshot = shallowRef<Snapshot<T>>()
   const code = ref('')
   const error = ref('')
@@ -68,7 +68,7 @@ export function useRoom<T>(base: string, endpoint = 'table') {
     close()
     busy.value = true
     error.value = ''
-    const ws = socket = new WebSocket(socketUrl(location.origin, base, endpoint))
+    const ws = socket = new WebSocket(socketUrl(location.origin, base, endpoint, path))
     timeout = setTimeout(() => ws.close(), 12000)
     ws.onopen = () => {
       if (socket === ws) ws.send(JSON.stringify(code.value

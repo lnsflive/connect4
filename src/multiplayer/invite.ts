@@ -1,4 +1,4 @@
-// Shared source from lnsflive/game-server. Copy with scripts/sync-client.js.
+// Shared source from lnsflive/realtime. Copy with scripts/sync-client.js.
 export const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
 export function newCode(length = 6, pick = randomIndex) {
@@ -40,7 +40,10 @@ export function inviteUrl(origin: string, path: string, code: string) {
   return url.href
 }
 
-export function socketUrl(origin: string, base: string, endpoint: string) {
+export function socketUrl(origin: string, base: string, endpoint: string, path: string) {
+  if (origin === 'https://jaimegonzalezjr.com' || origin === 'https://www.jaimegonzalezjr.com') {
+    return 'wss://ws.jaimegonzalezjr.com/' + path.replace(/^\/+/, '')
+  }
   const url = new URL(base.replace(/\/+$/, '') + '/' + endpoint, origin)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.href
